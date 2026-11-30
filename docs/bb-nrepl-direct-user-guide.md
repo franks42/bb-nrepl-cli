@@ -109,20 +109,16 @@ bb nrepl-direct load-file src/browser/app.cljs --service nrepl-proxy  # FAILS
 
 ## Shell Escaping: The `!` Problem
 
-**Problem:** Bash interprets `!` as history expansion, breaking Clojure function names like `swap!`, `reset!`, `println`.
+**Problem:** In an *interactive* bash, `!` inside double quotes triggers history expansion, which breaks Clojure names like `swap!` and `reset!`. Non-interactive shells (scripts, and the shells AI agents run commands in) don't do history expansion. Some AI tool layers instead escape `!` to `\!` before the command reaches the shell.
 
-> **Note:** The `bb nrepl-direct` shell wrapper already runs `set +H` to disable history expansion, so `!` characters work in most cases. The single-quote workaround below is mainly relevant if you call the script directly or use a non-bash shell.
+The CLI auto-unescapes `\!` back to `!` in `eval` code, so both of these work:
 
 ```bash
-# With the wrapper (set +H), this works:
-bb nrepl-direct eval "(swap! state inc)" -t myserver
-
-# In shells without set +H, use single quotes:
 bb nrepl-direct eval '(swap! state inc)' --port 7888
-
-# Or escape the !
 bb nrepl-direct eval "(swap\! state inc)" --port 7888
 ```
+
+Note: running `set +H` inside a wrapper script does *not* help — history expansion happens in the calling shell before the script starts. See [exclamation-escaping.md](exclamation-escaping.md) for the full investigation.
 
 **Best Practice:** Use single quotes `'...'` for Clojure code containing `!` when in doubt:
 

@@ -1,3 +1,5 @@
+> Historical note: this investigation was done while the CLI lived in the bb-mcp-server repo; file paths below refer to that layout. In this repo the CLI is `src/bb_nrepl_cli/main.clj` and the `nrepl-direct.sh` wrapper has been removed.
+
 # The `!` Escaping Problem in AI Tool Environments
 
 ## Problem

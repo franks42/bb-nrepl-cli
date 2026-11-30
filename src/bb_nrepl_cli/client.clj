@@ -1,4 +1,4 @@
-(ns bb-mcp-server.nrepl-direct.client
+(ns bb-nrepl-cli.client
     "Standalone nREPL client for direct protocol communication.
 
    This is a lightweight, stateless nREPL client that:
@@ -8,11 +8,9 @@
    - Returns results
    - Closes connection
 
-   No dependency on mcp-nrepl module or its state management."
+   Zero dependencies beyond what babashka ships with."
     (:require [bencode.core :as bencode]
-              [clojure.edn :as edn]
-              [com.github.franks42.uuidv7.core :as uuidv7]
-              [taoensso.trove :as log])
+              [clojure.edn :as edn])
     (:import [java.net Socket]
              [java.io PushbackInputStream]
              [java.util Base64]))
@@ -91,7 +89,7 @@
 (defn- generate-id
   "Generate unique message ID."
   []
-  (str (uuidv7/uuidv7)))
+  (str (random-uuid)))
 
 (defn- read-responses
   "Read all responses until 'done' status. Returns vector of responses."
@@ -255,26 +253,12 @@
      :connection - browser connection nickname/id for nrepl-proxy routing"
   [conn file-path & {:keys [session ns timeout-ms output-base64 connection]
                      :or {timeout-ms 30000}}]
-  (let [content (slurp file-path)]
-    (log/log! {:level :info
-               :id ::load-local-file
-               :msg "Loading local file to eval"
-               :data {:file-path file-path
-                      :size (count content)
-                      :connection connection}})
-    (let [result (eval-code conn content
-                            :session session
-                            :ns ns
-                            :timeout-ms timeout-ms
-                            :output-base64 output-base64
-                            :connection connection)]
-      (log/log! {:level :info
-                 :id ::load-local-file-result
-                 :msg "Local file eval complete"
-                 :data {:file-path file-path
-                        :status (:status result)
-                        :connection connection}})
-      result)))
+  (eval-code conn (slurp file-path)
+             :session session
+             :ns ns
+             :timeout-ms timeout-ms
+             :output-base64 output-base64
+             :connection connection))
 
 (defn load-local-js-file
   "Read JS file locally and import as ES module in browser via Blob URL.
@@ -303,24 +287,11 @@
                           "(js/URL.revokeObjectURL url) "
                           "m)) "
                           "(_bb-load-js-temp))")]
-    (log/log! {:level :info
-               :id ::load-local-js-file
-               :msg "Loading local JS file as ES module"
-               :data {:file-path file-path
-                      :size (count js-content)
-                      :connection connection}})
-    (let [result (eval-code conn wrapper-code
-                            :session session
-                            :timeout-ms timeout-ms
-                            :output-base64 output-base64
-                            :connection connection)]
-      (log/log! {:level :info
-                 :id ::load-local-js-file-result
-                 :msg "JS module import complete"
-                 :data {:file-path file-path
-                        :status (:status result)
-                        :connection connection}})
-      result)))
+    (eval-code conn wrapper-code
+               :session session
+               :timeout-ms timeout-ms
+               :output-base64 output-base64
+               :connection connection)))
 
 (defn interrupt
   "Interrupt evaluation in a session."

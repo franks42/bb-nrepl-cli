@@ -1,0 +1,18 @@
+{:paths ["src"]
+
+ ;; bbin installs one command per `bbin install` (see README for nrepl-repl):
+ ;;   bbin install io.github.franks42/bb-nrepl-cli
+ :bbin/bin {nrepl-direct {:main-opts ["-m" "bb-nrepl-cli.main"]}}
+
+ :tasks
+ {nrepl-direct {:doc "Direct nREPL CLI - eval, load-file, list, describe"
+                :requires ([bb-nrepl-cli.main :as main])
+                :task (apply main/-main *command-line-args*)}
+
+  nrepl-repl {:doc "Interactive nREPL REPL (JLine: multi-line, history, completion)"
+              :requires ([bb-nrepl-cli.repl :as repl])
+              :task (apply repl/-main *command-line-args*)}
+
+  test {:doc "Run unit + integration tests (starts a temporary bb nREPL server)"
+        :extra-paths ["test"]
+        :task (load-file "test/run_tests.clj")}}}

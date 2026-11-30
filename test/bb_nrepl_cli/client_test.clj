@@ -1,7 +1,7 @@
-(ns bb-mcp-server.nrepl-direct.client-test
+(ns bb-nrepl-cli.client-test
     "Tests for nrepl-direct client and CLI."
     (:require [clojure.test :refer [deftest is testing]]
-              [bb-mcp-server.nrepl-direct.client :as client]
+              [bb-nrepl-cli.client :as client]
               [cheshire.core :as json]
               [clojure.java.io :as io]))
 
@@ -414,7 +414,7 @@
 (defn run-unit-tests
   "Run unit tests only (no server required)."
   []
-  (clojure.test/run-tests 'bb-mcp-server.nrepl-direct.client-test))
+  (clojure.test/run-tests 'bb-nrepl-cli.client-test))
 
 (defn run-integration-tests
   "Run all tests including integration tests (starts nREPL server)."

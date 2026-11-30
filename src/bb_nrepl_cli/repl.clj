@@ -1,6 +1,6 @@
 #!/usr/bin/env bb
 
-(ns nrepl-repl
+(ns bb-nrepl-cli.repl
     "Interactive nREPL REPL with JLine3 — multi-line editing, history, completion.
 
    Pure Babashka — no JVM startup, no rebel-readline dependency.
@@ -12,7 +12,7 @@
      bb nrepl-repl -t cb-v2-test
      bb nrepl-repl --port 9876
      bb nrepl-repl -t cb-v2-test --ns my-app.core --pprint"
-    (:require [bb-mcp-server.nrepl-direct.client :as client]
+    (:require [bb-nrepl-cli.client :as client]
               [bencode.core :as bencode]
               [cheshire.core :as json]
               [clojure.edn :as edn]
@@ -665,10 +665,11 @@
 
 (defn -main
   "Entry point for nrepl-repl script."
-  []
-  (let [opts (parse-args *command-line-args*)]
+  [& args]
+  (let [opts (parse-args args)]
     (if (:help opts)
       (print-help)
       (run-repl opts))))
 
-(-main)
+(when (= *file* (System/getProperty "babashka.file"))
+  (apply -main *command-line-args*))

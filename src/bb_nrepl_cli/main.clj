@@ -1,6 +1,6 @@
 #!/usr/bin/env bb
 
-(ns nrepl-direct-cli
+(ns bb-nrepl-cli.main
     "Direct nREPL CLI - Communicate with nREPL servers via bencode protocol.
 
    This CLI bypasses MCP entirely, connecting directly to nREPL servers.
@@ -33,7 +33,7 @@
      bb nrepl-direct eval \"(+ 1 2 3)\" -t myserver/browser-1
      bb nrepl-direct load-local-file src/app.cljs -t myserver/browser-1
      bb nrepl-direct eval \"(+ 1 2 3)\" -t myserver"
-    (:require [bb-mcp-server.nrepl-direct.client :as client]
+    (:require [bb-nrepl-cli.client :as client]
               [cheshire.core :as json]
               [clojure.pprint :as pp]
               [clojure.edn :as edn]
@@ -513,8 +513,8 @@
 
 (defn -main
   "Main entry point for nrepl-direct CLI."
-  []
-  (let [opts (parse-args *command-line-args*)]
+  [& args]
+  (let [opts (parse-args args)]
     (case (:subcommand opts)
       "eval" (cmd-eval opts)
       "load-file" (cmd-load-file opts)
@@ -528,4 +528,5 @@
        (println "Run 'bb nrepl-direct help' for usage")
        (System/exit 1)))))
 
-(-main)
+(when (= *file* (System/getProperty "babashka.file"))
+  (apply -main *command-line-args*))
