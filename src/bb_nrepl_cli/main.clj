@@ -241,10 +241,11 @@
            (binding [*out* *err*]
                     (print (:err result))
                     (flush)))
-          ;; Output the parsed value (or raw string if unparseable)
-         (let [value (or (:value-parsed result)
-                         (try-parse-edn (:value result))
-                         (:value result))]
+          ;; Output the parsed value (or raw string if unparseable).
+          ;; contains?, not or: nil and false are legitimate values.
+         (let [value (if (contains? result :value-parsed)
+                       (:value-parsed result)
+                       (try-parse-edn (:value result)))]
            (if pprint
              (pp/pprint value)
              (prn value))))

@@ -36,3 +36,25 @@
 
              (testing "--pprint changes layout only, not data"
                       (is (= result (edn/read-string (full-output result :pprint true))))))))
+
+(defn- edn-output
+  "Eval code, run output-result in :edn mode, return what it printed."
+  [code]
+  (let [result (client/eval! code :port *test-port*)]
+    (with-out-str (main/output-result {:output :edn} result))))
+
+(deftest test-edn-output-falsy-values
+         (when *test-port*
+           (testing "nil and false print as EDN nil/false, not as strings"
+                    ;; Regression: an `or` chain treated falsy values as missing
+                    ;; and fell back to the raw string, printing "nil" / "false".
+                    (is (= "nil\n" (edn-output "nil")))
+                    (is (= "false\n" (edn-output "false")))
+                    (is (nil? (edn/read-string (edn-output "nil"))))
+                    (is (false? (edn/read-string (edn-output "false")))))
+
+           (testing "ordinary values unchanged"
+                    (is (= {:a #{1}} (edn/read-string (edn-output "{:a #{1}}")))))
+
+           (testing "unreadable values fall back to the printed string"
+                    (is (string? (edn/read-string (edn-output "(atom 1)")))))))
