@@ -23,7 +23,7 @@ bb nrepl-direct -h                                      # Help
 | Mode | Use Case | stdout | exit code |
 |------|----------|--------|-----------|
 | `result` | Interactive (default) | Parsed value | 1 on error |
-| `full` | Debugging | Full JSON response | 0 |
+| `full` | Debugging | Full response map as EDN | 0 |
 | `edn` | Scripting/piping | EDN value only | 0 success, 1 error |
 | `pipe` | Shell piping | stdout+stderr+value | 1 on error |
 

@@ -187,7 +187,7 @@
 
    Modes:
      :result - Default, shows parsed value or stdout
-     :full   - Full JSON response
+     :full   - Full response map as EDN (--pprint only changes layout)
      :pipe   - stdout/stderr/value for piping
      :edn    - Clean EDN output: value on success (exit 0), full result on error (exit 1)
                Eval's stdout is suppressed unless --stdout2stderr is set"
@@ -210,7 +210,7 @@
     :full
     (if pprint
       (pp/pprint result)
-      (println (json/generate-string result {:pretty true})))
+      (prn result))
 
     :pipe
     (do
