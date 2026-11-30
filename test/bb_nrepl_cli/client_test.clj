@@ -335,10 +335,9 @@
                                                          (fn [conn]
                                                            (client/clone-session conn)))]
                       (is (= "success" (:status result)))
-                      ;; Babashka's minimal nREPL may not support clone fully
-                      ;; The important thing is that we get a success response
-                      (is (or (string? (:session result))
-                              (nil? (:session result))))))))
+                      ;; Regression: merge-responses used to drop :new-session,
+                      ;; so this was always nil and every eval ran sessionless.
+                      (is (string? (:session result)))))))
 
 (deftest test-load-local-file
          (when *test-port*
@@ -376,6 +375,44 @@
                                                :port *test-port*
                                                :timeout-ms 100)]
                       (is (= "timeout" (:status result)))))))
+
+(deftest test-timeout-silent-eval
+         (when *test-port*
+           (testing "timeout is enforced even when the server sends nothing"
+                    ;; Regression: the deadline was only checked between reads,
+                    ;; so a silent eval blocked the client until it finished.
+                    ;; Run in a future so a regression fails instead of hanging.
+                    (let [start (System/currentTimeMillis)
+                          f (future (client/eval! "(Thread/sleep 60000)"
+                                                  :port *test-port*
+                                                  :timeout-ms 1000))
+                          result (deref f 10000 ::hung)
+                          elapsed (- (System/currentTimeMillis) start)]
+                      (is (not= ::hung result) "eval! must return near its timeout")
+                      (is (= "timeout" (:status result)))
+                      (is (< elapsed 5000))))))
+
+(deftest test-timeout-interrupts-eval
+         (when *test-port*
+           (testing "on timeout, the eval is interrupted on the server"
+                    (let [f (future (client/eval! (str "(do (def interrupt-probe (atom 0))"
+                                                       " (loop [] (swap! interrupt-probe inc)"
+                                                       " (Thread/sleep 5) (recur)))")
+                                                  :port *test-port*
+                                                  :timeout-ms 1000))
+                          result (deref f 10000 ::hung)]
+                      (is (not= ::hung result) "eval! must return near its timeout")
+                      (is (= "timeout" (:status result)))
+                      (is (true? (get-in result [:interrupt :sent])))
+                      (is (some #(some #{"interrupted"} %)
+                                (get-in result [:interrupt :statuses])))
+                      (Thread/sleep 200)
+                      (let [delta (client/eval! (str "(let [a @user/interrupt-probe]"
+                                                     " (Thread/sleep 300)"
+                                                     " (- @user/interrupt-probe a))")
+                                                :port *test-port*)]
+                        (is (= 0 (:value-parsed delta))
+                            "loop must have stopped after the interrupt"))))))
 
 ;; =============================================================================
 ;; Integration Tests - Base64 Encoding

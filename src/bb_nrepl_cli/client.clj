@@ -11,7 +11,7 @@
    Zero dependencies beyond what babashka ships with."
     (:require [bencode.core :as bencode]
               [clojure.edn :as edn])
-    (:import [java.net Socket]
+    (:import [java.net Socket SocketTimeoutException]
              [java.io PushbackInputStream]
              [java.util Base64]))
 
@@ -92,23 +92,37 @@
   (str (random-uuid)))
 
 (defn- read-responses
-  "Read all responses until 'done' status. Returns vector of responses."
-  [in timeout-ms]
+  "Read all responses until 'done' status. Returns vector of responses.
+
+   The deadline is enforced with a socket read timeout, so a server that
+   sends nothing (e.g. a non-terminating eval) cannot block the caller
+   past timeout-ms."
+  [{:keys [^Socket socket in]} timeout-ms]
   (let [deadline (+ (System/currentTimeMillis) timeout-ms)]
     (loop [responses []]
-          (if (> (System/currentTimeMillis) deadline)
-            {:status :timeout :responses responses}
-            (let [response (try
-                            (convert-response (bencode/read-bencode in))
-                            (catch Exception e
-                                   {:error (ex-message e)}))]
-              (if (:error response)
-                {:status :error :responses responses :error (:error response)}
-                (let [new-responses (conj responses response)
-                      status (:status response)]
-                  (if (and status (some #(= "done" %) status))
-                    {:status :success :responses new-responses}
-                    (recur new-responses)))))))))
+          (let [remaining (- deadline (System/currentTimeMillis))]
+            (if (<= remaining 0)
+              {:status :timeout :responses responses}
+              (let [response (try
+                              (.setSoTimeout socket (int remaining))
+                              (convert-response (bencode/read-bencode in))
+                              (catch SocketTimeoutException _
+                                     ::timeout)
+                              (catch Exception e
+                                     {:error (ex-message e)}))]
+                (cond
+                  (= ::timeout response)
+                  {:status :timeout :responses responses}
+
+                  (:error response)
+                  {:status :error :responses responses :error (:error response)}
+
+                  :else
+                  (let [new-responses (conj responses response)
+                        status (:status response)]
+                    (if (and status (some #(= "done" %) status))
+                      {:status :success :responses new-responses}
+                      (recur new-responses))))))))))
 
 (defn- try-parse-edn
   "Try to parse value as EDN. Returns {:ok value} on success, nil on failure.
@@ -133,6 +147,7 @@
           final-root-ex (last (keep :root-ex responses))
           final-ns (last (keep :ns responses))
           final-session (last (keep :session responses))
+          final-new-session (last (keep :new-session responses))
           final-status (:status (last responses))
           parse-result (try-parse-edn final-value)]
       (cond-> {}
@@ -144,6 +159,7 @@
               final-root-ex (assoc :root-ex final-root-ex)
               final-ns (assoc :ns final-ns)
               final-session (assoc :session final-session)
+              final-new-session (assoc :new-session final-new-session)
               final-status (assoc :status final-status)))))
 
 (defn send-message
@@ -153,11 +169,11 @@
      {:status \"success\" :value \"...\" :value-parsed ... :out \"...\" :err \"...\" ...}
      {:status \"timeout\" :responses [...]}
      {:status \"error\" :error message}"
-  [{:keys [out in]} message & {:keys [timeout-ms] :or {timeout-ms 30000}}]
+  [{:keys [out] :as conn} message & {:keys [timeout-ms] :or {timeout-ms 30000}}]
   (let [msg-with-id (assoc message :id (generate-id))]
     (bencode/write-bencode out msg-with-id)
     (.flush out)
-    (let [result (read-responses in timeout-ms)]
+    (let [result (read-responses conn timeout-ms)]
       (if (= :success (:status result))
         ;; Flatten: merge response fields directly
         ;; nREPL "done" means the protocol exchange completed, NOT that eval succeeded.
@@ -193,6 +209,30 @@
           (:out result) (assoc :out-base64 (encode-base64 (:out result)))
           (:err result) (assoc :err-base64 (encode-base64 (:err result)))))
 
+(defn- interrupt-after-timeout
+  "Best-effort interrupt of the eval running in session, sent over a fresh
+   connection (the original socket may be mid-message after a read timeout).
+
+   Returns {:sent true :statuses [...]} with the status vectors of the
+   replies, or {:sent false :error msg}. An acknowledgement does not prove
+   the eval stopped: on babashka's nREPL server, interrupt stops evals that
+   are blocked or sleeping, but not busy CPU loops."
+  [{:keys [host port]} session connection]
+  (try
+   (let [c (connect {:host host :port port})]
+     (try
+      (let [msg (cond-> {:op "interrupt" :session session :id (generate-id)}
+                        connection (assoc :connection connection))
+            _ (bencode/write-bencode (:out c) msg)
+            _ (.flush ^java.io.OutputStream (:out c))
+            {:keys [responses]} (read-responses c 2000)]
+        {:sent true
+         :statuses (vec (keep :status responses))})
+      (finally
+       (close c))))
+   (catch Exception e
+          {:sent false :error (ex-message e)})))
+
 (defn eval-code
   "Evaluate code in nREPL session.
 
@@ -202,7 +242,10 @@
      :timeout-ms - timeout (default: 30000)
      :input-base64 - if true, decode code from base64 before eval
      :output-base64 - if true, add base64-encoded output fields
-     :connection - browser connection nickname/id for nrepl-proxy routing"
+     :connection - browser connection nickname/id for nrepl-proxy routing
+
+   On timeout the result is {:status \"timeout\" ...} and an interrupt is
+   sent for the session; its outcome is under :interrupt."
   [conn code & {:keys [session ns timeout-ms input-base64 output-base64 connection]
                 :or {timeout-ms 30000}}]
   (let [;; Decode input if base64
@@ -218,7 +261,10 @@
                         session (assoc :session session)
                         ns (assoc :ns ns)
                         connection (assoc :connection connection))
-        result (send-message conn message :timeout-ms timeout-ms)]
+        result (send-message conn message :timeout-ms timeout-ms)
+        result (if (and (= "timeout" (:status result)) session)
+                 (assoc result :interrupt (interrupt-after-timeout conn session connection))
+                 result)]
     ;; Add base64 output fields if requested
     (if (and output-base64 (= "success" (:status result)))
       (add-base64-fields result)

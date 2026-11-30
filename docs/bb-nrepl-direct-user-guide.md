@@ -171,6 +171,20 @@ bb nrepl-direct eval "(range 10)" --port 7888 --output edn | \
   bb -e "(filter odd? (read))"
 ```
 
+## Timeouts and Interrupts
+
+`--timeout MS` (default 30000) is a hard limit: the CLI returns by then even if the
+server sends nothing, with `{:status "timeout" ...}` and exit code 1.
+
+On timeout the client also sends an nREPL `interrupt` for the eval's session; the
+outcome is reported under `:interrupt`, e.g.
+`{:sent true, :statuses [["done" "interrupted"]]}`.
+
+**Caveat:** an acknowledged interrupt does not guarantee the eval stopped. On
+babashka's nREPL server, interrupt stops evals that are blocked or sleeping
+(I/O, `Thread/sleep`, waiting on a promise), but a busy CPU loop such as
+`(loop [] (recur))` keeps running until the server is restarted.
+
 ## Troubleshooting
 
 | Problem | Solution |
@@ -178,5 +192,5 @@ bb nrepl-direct eval "(range 10)" --port 7888 --output edn | \
 | Connection refused | Check port, ensure server is running |
 | File not found (browser) | Use `load-local-file` instead of `load-file` |
 | Garbled output | Use `--output edn` or `--output full` |
-| Timeout | Increase with `--timeout 60000` |
+| Timeout | Increase with `--timeout 60000`; check `:interrupt` in the result — a busy loop may still be running on the server |
 | Wrong server | Check `--service` (nrepl-server vs nrepl-proxy) |
